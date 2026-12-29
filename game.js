@@ -1,0 +1,322 @@
+// The whole game, with no drawing and no sound. A port of Game.swift and GameProgress.swift.
+// Days are whole-number day counts, so tests need no clock.
+import { words, byText, tree, treeCount, treeIndexOf, wordsPerTree } from "./words.js";
+
+/** Said after spelling a word, a different one each time. The screen shows the same words. */
+export const praises = [
+  "Nice!", "Good job!", "Excellent!", "Great work!", "Way to go!", "You did it!",
+  "Wonderful!", "Super spelling!", "Fantastic!", "Hooray!", "Amazing!", "You lit it up!",
+];
+
+export const clips = {
+  word: (w) => `word.${w}`,
+  sentence: (w) => `sentence.${w}`,
+  find: "prompt.find",
+  build: "prompt.build",
+  says: "prompt.says",
+  praise: (i) => `praise.${i}`,
+  treeLit: "cheer.tree",
+  allLit: "cheer.all",
+  level: (n) => `level.${n}`,
+  // Not Pip's voice.
+  chime: "sound.chime",
+  celebrate: "sound.celebrate",
+};
+const neededFor = (w) => [clips.word(w.text), clips.sentence(w.text), ...w.distractors.map(clips.word)];
+
+/** What gets saved. `saved` may come from an older or damaged save, so every field is checked. */
+export function makeProgress(saved) {
+  const s = saved && typeof saved === "object" ? saved : {};
+  const map = (v, ok) =>
+    Object.fromEntries(Object.entries(v && typeof v === "object" ? v : {}).filter(([k, x]) => byText.has(k) && ok(x)));
+  return {
+    /** Word → the day it was first lit. */
+    lit: map(s.lit, Number.isInteger),
+    /** Word → what it was mistaken for → how often, since it was last found without a mistake. */
+    mixups: map(s.mixups, (x) => x && typeof x === "object" && Object.keys(x).length > 0),
+    /** Word → the day it should come back for practice. */
+    due: map(s.due, Number.isInteger),
+    musicOn: s.musicOn !== false,
+  };
+}
+
+export class Game {
+  screen = "garden";
+  tree = 0; // which tree the garden shows
+  word = words[0];
+  tapped = new Set(); // Meet: letters tapped
+  choices = []; // Find
+  wrongChoices = [];
+  foundIt = false;
+  tiles = []; // Build: { id, letter }
+  placed = []; // Build: tile ids, in order
+  wiggling = ""; // the choice or tile that was wrong
+  wiggleCount = 0; // goes up on every wrong tap
+  praise = 0; // Light it up: which of `praises` this word earned
+  sum = { a: 7, b: 6, choices: [36, 42, 48] };
+
+  #madeMistake = false;
+  #lastWasReview = false; // practice and new words take turns, so practice never crowds out new ones
+  #newlyLit = false; // this word lit a new lantern, rather than being practice
+  #step = 0; // cancels a delayed step when the child has already moved on
+
+  constructor({ progress, today, speak, save, later, changed, random = Math.random }) {
+    Object.assign(this, { progress: makeProgress(progress), today, speak, save, later, changed, random });
+    this.#showCurrentTree();
+  }
+
+  // What the garden shows
+
+  /** The next word to learn, or undefined when every word is lit. */
+  get nextNew() { return words.find((w) => !this.isLit(w)); }
+  get allLit() { return !this.nextNew; }
+
+  /** Lit words that were mixed up and are due for practice, the longest waiting first. */
+  get reviews() {
+    const { due } = this.progress, today = this.today();
+    return words.filter((w) => this.isLit(w) && (due[w.text] ?? Infinity) <= today).sort((a, b) => due[a.text] - due[b.text]);
+  }
+
+  get litCount() { return words.filter((w) => this.isLit(w)).length; }
+  isLit(w) { return w.text in this.progress.lit; }
+
+  /** The word lit most recently. */
+  get latestWord() {
+    const { lit } = this.progress;
+    return words.filter((w) => w.text in lit).reduce((best, w) => (best && lit[best] > lit[w.text] ? best : w.text), null);
+  }
+
+  /** Words for "Needs more practice", soonest and most mixed up first. */
+  get needsPractice() {
+    return Object.entries(this.progress.mixups)
+      .map(([word, others]) => {
+        const [other, times] = Object.entries(others).sort(([a, n], [b, m]) => m - n || (a < b ? -1 : 1))[0];
+        return { word, other, times, due: this.progress.due[word] ?? 0 };
+      })
+      .sort((a, b) => a.due - b.due || b.times - a.times || (a.word < b.word ? -1 : 1));
+  }
+
+  showTree(i) {
+    this.tree = Math.min(Math.max(i, 0), treeCount - 1);
+    this.changed();
+  }
+
+  #showCurrentTree() {
+    const next = this.nextNew?.text ?? this.latestWord;
+    if (next) this.tree = treeIndexOf(next);
+  }
+
+  /** Call when the page comes back to the front: the day may have changed. */
+  refresh() {
+    if (this.screen === "garden") this.#showCurrentTree();
+    this.changed();
+  }
+
+  // Levels. Each tree is one level.
+
+  get level() { return Math.min(Math.floor(this.litCount / wordsPerTree) + 1, treeCount); }
+
+  /** How many of this level's lanterns are lit. A level that was just finished still shows as full. */
+  get levelDone() {
+    const count = this.litCount;
+    return this.#newlyLit || this.allLit ? ((count - 1) % wordsPerTree) + 1 : count % wordsPerTree;
+  }
+
+  get #finishedLevel() { return this.#newlyLit && this.levelDone === wordsPerTree; }
+  litInTree(i) { return tree(i).filter((w) => this.isLit(w)).length; }
+
+  // Moving around
+
+  #go(screen) {
+    this.#step += 1;
+    Object.assign(this, { screen, tapped: new Set(), wrongChoices: [], foundIt: false, placed: [], wiggling: "" });
+  }
+
+  home() {
+    // Leaving right after the last lantern of a level must not skip its celebration.
+    if (this.screen === "lit" && this.#finishedLevel) return this.next();
+    this.#newlyLit = false;
+    this.#go("garden");
+    this.#showCurrentTree();
+    this.changed();
+  }
+
+  /** Goes on for as long as the child wants. There is no daily limit. */
+  play() {
+    const review = this.reviews[0], fresh = this.nextNew;
+    if (review && (!fresh || !this.#lastWasReview)) this.#meet(review);
+    else this.#meet(fresh ?? this.#shuffled(words.filter((w) => w !== this.word))[0]);
+  }
+
+  tapLantern(w) {
+    if (this.isLit(w)) this.speak([clips.word(w.text)]);
+    else this.play();
+  }
+
+  #meet(w) {
+    this.word = w;
+    this.#madeMistake = false;
+    this.#newlyLit = false;
+    this.#go("meet");
+    this.speak([clips.word(w.text), clips.sentence(w.text)]);
+    this.changed();
+  }
+
+  next() {
+    if (this.screen === "meet") {
+      this.#go("find");
+      this.choices = this.#shuffled([this.word.text, ...this.word.distractors]);
+      this.speak([clips.find, clips.word(this.word.text)]);
+      this.changed();
+    } else if (this.screen === "lit") {
+      if (!this.#finishedLevel) return this.play();
+      this.#go("level");
+      this.speak([clips.celebrate, clips.treeLit, this.allLit ? clips.allLit : clips.level(this.level)]);
+      this.changed();
+    } else if (this.screen === "level") {
+      this.home();
+    }
+  }
+
+  hearAgain() { this.speak([clips.word(this.word.text)]); }
+
+  // Meet
+
+  tapLetter(i) {
+    const { letters, text } = this.word;
+    if (this.screen !== "meet" || !(i in letters)) return;
+    const wasComplete = this.tapped.size === letters.length;
+    this.tapped.add(i);
+    if (!wasComplete && this.tapped.size === letters.length) this.speak([clips.word(text)]);
+    this.changed();
+  }
+
+  // Find
+
+  choose(choice) {
+    if (this.screen !== "find" || this.foundIt) return;
+    const { text } = this.word;
+    if (choice === text) {
+      this.foundIt = true;
+      this.speak([clips.chime, clips.word(text)]);
+      this.#soon(1500, () => this.#startBuild());
+    } else {
+      if (!this.wrongChoices.includes(choice)) this.wrongChoices.push(choice);
+      this.#wiggle(choice);
+      this.#madeMistake = true;
+      const { mixups, due } = this.progress;
+      const counts = (mixups[text] ??= {});
+      counts[choice] = (counts[choice] ?? 0) + 1;
+      due[text] = this.today() + 1;
+      this.save(this.progress);
+      this.speak([clips.says, clips.word(choice), clips.find, clips.word(text)]);
+    }
+    this.changed();
+  }
+
+  // Build
+
+  #startBuild() {
+    this.#go("build");
+    const { letters, text } = this.word;
+    // "a" and "I" would be a single tile, so they get two decoys.
+    const all = (letters.length === 1 ? [...letters, "m", "s"] : letters).map((letter, id) => ({ id, letter }));
+    // Never hand over the tiles already in order.
+    do this.tiles = this.#shuffled(all);
+    while (this.tiles.every((t, i) => t.letter === all[i].letter));
+    this.speak([clips.build, clips.word(text)]);
+    this.changed();
+  }
+
+  tapTile(tile) {
+    const { letters, text } = this.word;
+    if (this.screen !== "build" || this.placed.length >= letters.length || this.placed.includes(tile.id)) return;
+    if (tile.letter !== letters[this.placed.length]) {
+      this.#wiggle(`tile${tile.id}`);
+    } else {
+      this.placed.push(tile.id);
+      this.wiggling = "";
+      if (this.placed.length === letters.length) {
+        this.speak([clips.word(text)]);
+        this.#soon(1000, () => this.#lightUp());
+      }
+    }
+    this.changed();
+  }
+
+  #wiggle(what) {
+    this.wiggling = what;
+    this.wiggleCount += 1;
+  }
+
+  /** Runs a step after a pause, unless the child has moved on by then. */
+  #soon(ms, action) {
+    const step = this.#step;
+    this.later(ms, () => { if (this.#step === step) action(); });
+  }
+
+  // Light it up
+
+  #lightUp() {
+    this.#newlyLit = !this.isLit(this.word);
+    this.#lastWasReview = !this.#newlyLit;
+    this.#finish(this.word.text);
+    this.praise = this.#shuffled(praises.map((_, i) => i).filter((i) => i !== this.praise))[0];
+    this.#go("lit");
+    this.speak([clips.celebrate, clips.praise(this.praise), clips.word(this.word.text)]);
+    this.changed();
+  }
+
+  #finish(text) {
+    const p = this.progress, today = this.today();
+    p.lit[text] ??= today;
+    if (!this.#madeMistake && (p.due[text] ?? Infinity) <= today) {
+      delete p.mixups[text];
+      delete p.due[text];
+    }
+    this.save(p);
+  }
+
+  // Grown-ups
+
+  openGate() {
+    const pick = (low, high) => low + Math.floor(this.random() * (high - low + 1));
+    const a = pick(6, 9), b = pick(4, 9);
+    this.sum = { a, b, choices: this.#shuffled([a * b, a * b - a, a * b + a]) };
+    this.#go("gate");
+    this.changed();
+  }
+
+  answer(value) {
+    if (this.screen !== "gate") return;
+    if (value !== this.sum.a * this.sum.b) return this.home();
+    this.#go("parents");
+    this.changed();
+  }
+
+  setMusic(on) {
+    this.progress.musicOn = on;
+    this.save(this.progress);
+    this.changed();
+  }
+
+  /** Clips in the order they will be wanted: the next words, then practice, then the rest. */
+  get clipsByUrgency() {
+    const { chime, celebrate, find, build, says, treeLit, allLit } = clips;
+    const shared = [chime, celebrate, find, build, says, ...praises.map((_, i) => clips.praise(i)), treeLit];
+    const fresh = words.filter((w) => !this.isLit(w)), lit = words.filter((w) => this.isLit(w));
+    const inOrder = [...fresh.slice(0, 10), ...this.reviews, ...lit, ...fresh.slice(10)];
+    // Heard once every ten words, so they come last.
+    const levels = Array.from({ length: treeCount - 1 }, (_, i) => clips.level(i + 2));
+    return [...new Set([...shared, ...inOrder.flatMap(neededFor), ...levels, allLit])];
+  }
+
+  #shuffled(list) {
+    const out = [...list];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(this.random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+}
