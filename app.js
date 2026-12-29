@@ -2,7 +2,7 @@
 import { Game, praises } from "./game.js";
 import { boardFor, natural } from "./board.js";
 import { Sound } from "./sound.js";
-import { grades, listName, sentenceParts, tree, treeCount, words, wordsPerTree } from "./words.js";
+import { sets, listName, sentenceParts, tree, treeCount, words, wordsPerTree } from "./words.js";
 
 // MARK: Small helpers
 
@@ -90,6 +90,7 @@ const game = new Game({
   progress: load(),
   today,
   speak: (names) => sound.say(names),
+  ring: (name) => sound.ring(name),
   save(progress) {
     try {
       localStorage.setItem(saveKey, JSON.stringify(progress));
@@ -325,11 +326,25 @@ function parentsPage() {
     className: "switch", role: "switch", "aria-label": "Night garden music", onclick: () => game.setMusic(!game.progress.musicOn),
   });
   const latest = game.latestWord;
+  // Resetting can't be undone, so it asks first, in place.
+  const reset = h("div", { className: "setting reset" });
+  const askToReset = (asking) => {
+    reset.replaceChildren(...(asking ? [
+      h("p", { role: "alert" }, "Every lantern goes dark. This can’t be undone."),
+      h("button", { className: "pill", onclick: () => askToReset(false) }, "Keep"),
+      h("button", { className: "pill danger", onclick: () => { game.resetProgress(); parents.replaceChildren(...parentsPage().parts); update(); } }, "Reset"),
+    ] : [
+      h("span", {}, "Reset progress"),
+      h("button", { className: "pill", "aria-label": "Reset progress", onclick: () => askToReset(true) }, "Reset"),
+    ]));
+    if (asking) reset.scrollIntoView({ block: "nearest" });
+  };
+  askToReset(false);
   const page = h("div", { className: "page" },
     h("header", {}, h("h2", {}, "Grown-ups"), h("button", { className: "finish", onclick: () => game.home() }, "Done")),
     h("div", { className: "half" }, h("section", {},
       h("p", { className: "count" }, h("strong", {}, String(game.litCount)), ` of ${words.length} words lit`),
-      h("div", { className: "grades" }, ...grades.map(({ name, words }) => {
+      h("div", { className: "sets" }, ...sets.map(({ name, words }) => {
         const lit = words.filter((w) => game.isLit(w)).length;
         return h("div", {}, h("span", {}, name),
           h("div", { className: "meter", "aria-hidden": "true" }, h("i", { style: { width: `${(lit / words.length) * 100}%` } })),
@@ -343,7 +358,7 @@ function parentsPage() {
         : "Light the first lantern together and read its word out loud.")),
     h("section", {},
       h("div", { className: "setting" }, h("span", {}, "Night garden music"), music),
-      h("div", { className: "setting" }, h("span", {}, "Word list"), h("strong", {}, listName)))));
+      h("div", { className: "setting" }, h("span", {}, "Word list"), h("strong", {}, listName)), reset)));
   return {
     parts: [page],
     update() {

@@ -8,6 +8,7 @@ export const praises = [
   "Wonderful!", "Super spelling!", "Fantastic!", "Hooray!", "Amazing!", "You lit it up!",
 ];
 
+const noteCount = 8;
 export const clips = {
   word: (w) => `word.${w}`,
   sentence: (w) => `sentence.${w}`,
@@ -21,6 +22,9 @@ export const clips = {
   // Not Pip's voice.
   chime: "sound.chime",
   celebrate: "sound.celebrate",
+  /** A higher note for each letter placed. The scale has no wrong steps, so every word is a little tune. */
+  note: (placed) => `sound.note-${Math.min(placed, noteCount)}`,
+  miss: "sound.miss", // soft and low, for a letter that doesn't come next
 };
 const neededFor = (w) => [clips.word(w.text), clips.sentence(w.text), ...w.distractors.map(clips.word)];
 
@@ -60,8 +64,8 @@ export class Game {
   #newlyLit = false; // this word lit a new lantern, rather than being practice
   #step = 0; // cancels a delayed step when the child has already moved on
 
-  constructor({ progress, today, speak, save, later, changed, random = Math.random }) {
-    Object.assign(this, { progress: makeProgress(progress), today, speak, save, later, changed, random });
+  constructor({ progress, today, speak, ring, save, later, changed, random = Math.random }) {
+    Object.assign(this, { progress: makeProgress(progress), today, speak, ring, save, later, changed, random });
     this.#showCurrentTree();
   }
 
@@ -233,12 +237,15 @@ export class Game {
     if (this.screen !== "build" || this.placed.length >= letters.length || this.placed.includes(tile.id)) return;
     if (tile.letter !== letters[this.placed.length]) {
       this.#wiggle(`tile${tile.id}`);
+      this.ring(clips.miss);
     } else {
       this.placed.push(tile.id);
       this.wiggling = "";
       if (this.placed.length === letters.length) {
-        this.speak([clips.word(text)]);
-        this.#soon(1000, () => this.#lightUp());
+        this.speak([clips.note(this.placed.length), clips.word(text)]);
+        this.#soon(1400, () => this.#lightUp());
+      } else {
+        this.ring(clips.note(this.placed.length));
       }
     }
     this.changed();
@@ -294,6 +301,15 @@ export class Game {
     this.changed();
   }
 
+  /** Puts out every lantern and forgets the mix-ups. There is no way back, so ask first. */
+  resetProgress() {
+    this.progress = makeProgress({ musicOn: this.progress.musicOn });
+    this.save(this.progress);
+    this.tree = 0;
+    this.#newlyLit = this.#lastWasReview = false;
+    this.changed();
+  }
+
   setMusic(on) {
     this.progress.musicOn = on;
     this.save(this.progress);
@@ -302,8 +318,9 @@ export class Game {
 
   /** Clips in the order they will be wanted: the next words, then practice, then the rest. */
   get clipsByUrgency() {
-    const { chime, celebrate, find, build, says, treeLit, allLit } = clips;
-    const shared = [chime, celebrate, find, build, says, ...praises.map((_, i) => clips.praise(i)), treeLit];
+    const { chime, celebrate, miss, find, build, says, treeLit, allLit } = clips;
+    const notes = Array.from({ length: noteCount }, (_, i) => clips.note(i + 1));
+    const shared = [...notes, miss, chime, celebrate, find, build, says, ...praises.map((_, i) => clips.praise(i)), treeLit];
     const fresh = words.filter((w) => !this.isLit(w)), lit = words.filter((w) => this.isLit(w));
     const inOrder = [...fresh.slice(0, 10), ...this.reviews, ...lit, ...fresh.slice(10)];
     // Heard once every ten words, so they come last.

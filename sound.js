@@ -82,6 +82,17 @@ export class Sound {
     else this.#duck(false);
   }
 
+  /** Plays one short sound at once, without interrupting Pip. */
+  async ring(name) {
+    if (!this.#context) return;
+    const buffer = await this.#load(name);
+    if (!buffer) return;
+    const source = this.#context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.#context.destination);
+    source.start();
+  }
+
   setMusic(on) {
     if (on === this.#musicOn) return;
     this.#musicOn = on;
