@@ -2,7 +2,7 @@
 // Days are whole-number day counts, so tests need no clock.
 import { words, byText, tree, treeCount, treeIndexOf, wordsPerTree } from "./words.js";
 
-/** Said after spelling a word, a different one each time. The screen shows the same words. */
+/** Said after spelling a word, a different one each time. The screen shows the main words of each. */
 export const praises = [
   "Nice!", "Good job!", "Excellent!", "Great work!", "Way to go!", "You did it!",
   "Wonderful!", "Super spelling!", "Fantastic!", "Hooray!", "Amazing!", "You lit it up!",
