@@ -41,6 +41,7 @@ const icons = {
   people: `<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" stroke-width="2.2" ${stroke}><circle cx="9" cy="7" r="3.5"/><path d="M2.5 20c0-4 3-6.5 6.5-6.5s6.5 2.5 6.5 6.5"/><circle cx="18" cy="11.5" r="2.3"/><path d="M18 16.5c2 0 3.5 1.4 3.5 3.5"/></svg>`,
   play: `<svg aria-hidden="true" width="34" height="38" viewBox="0 0 34 38"><path d="M5 5 30 19 5 33Z" fill="currentColor" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/></svg>`,
   arrow: `<svg aria-hidden="true" width="60" height="44" viewBox="0 0 60 44" stroke-width="8" ${stroke}><path d="M6 22h46M36 6l16 16-16 16"/></svg>`,
+  eye: `<svg aria-hidden="true" width="52" height="52" viewBox="0 0 24 24" stroke-width="2.2" ${stroke}><path d="M2 12C5 7 8.500 5 12 5s7 2 10 7c-3 5-6.500 7-10 7s-7-2-10-7Z"/><circle cx="12" cy="12" r="3.200" fill="currentColor"/></svg>`,
   speaker: `<svg aria-hidden="true" width="56" height="56" viewBox="0 0 24 24" stroke-width="2.2" ${stroke}><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500Z" fill="currentColor"/><path d="M15.500 9a4.200 4.200 0 0 1 0 6M18.300 6.200a8.200 8.200 0 0 1 0 11.600"/></svg>`,
 };
 
@@ -199,15 +200,23 @@ const screens = {
         "aria-label": `Letter ${letter}`, onclick: () => game.tapLetter(i),
         style: { width: px(width), fontSize: px(size), borderRadius: px(Math.min(24, width / 3)) },
       }, letter));
-    const [before, key, after] = sentenceParts(word);
+    const [before, key, after] = sentenceParts(word), arrow = next();
     return {
       parts: [
         lessonBar(),
         part("card", "div", {}, h("div", { className: "letters" }, ...letters),
           h("p", { className: "sentence", style: { fontSize: fit(word.sentence, 32, 290) } }, before, h("strong", {}, key), after)),
-        speaker(), next(),
+        speaker(), arrow,
       ],
-      update: () => letters.forEach((button, i) => button.classList.toggle("on", game.tapped.has(i))),
+      update() {
+        arrow.disabled = !game.canGoOn;
+        // The first letter still to tap hops, until the arrow is ready.
+        const wanted = game.canGoOn ? -1 : letters.findIndex((_, i) => !game.tapped.has(i));
+        letters.forEach((button, i) => {
+          button.classList.toggle("on", game.tapped.has(i));
+          button.classList.toggle("wanted", i === wanted);
+        });
+      },
     };
   },
 
@@ -238,27 +247,29 @@ const screens = {
     const width = Math.min(70, (318 - 8 * (count - 1)) / count);
     const slots = word.letters.map(() =>
       h("span", { style: { width: px(width), fontSize: px(64 * Math.min(1, width / 62)), borderRadius: px(Math.min(20, width / 3)) } }));
-    // Up to four letters sit two by two, as designed. Longer words get smaller tiles, and more in a row.
-    const length = game.tiles.length;
-    const [size, side, gap] = length <= 4 ? [118, 42, 22] : length <= 6 ? [92, 10, 22] : [72, 6, 14];
+    const [size, side, gap] = game.tiles.length <= 6 ? [92, 10, 22] : [72, 6, 14];
     const tiles = game.tiles.map((tile) => ({
       tile,
       button: h("button", {
         "aria-label": `Letter ${tile.letter}`, onclick: () => game.tapTile(tile),
-        style: { width: px(size), height: px(size), fontSize: px((72 * size) / 118), lineHeight: px(size - 12), borderRadius: px(size * 0.29) },
+        style: { width: px(size), height: px(size), fontSize: px(size * 0.61), lineHeight: px(size - 12), borderRadius: px(size * 0.29) },
       }, tile.letter),
     }));
     const holder = part("tiles", "div", {}, ...tiles.map((t) => t.button));
     holder.style.padding = `0 ${px(side)}`;
     holder.style.columnGap = px(gap);
+    const prompt = part("prompt", "p");
+    const look = part("look", "button", { "aria-label": "See the word again", onclick: () => game.lookAgain() }, svg(icons.eye));
     return {
-      parts: [lessonBar(), speaker(), part("tray", "div", {}, ...slots), holder, part("prompt", "p", {}, "Build the word you hear")],
+      parts: [lessonBar(), speaker(), look, part("tray", "div", {}, ...slots), holder, prompt],
       update() {
         slots.forEach((slot, i) => {
           const filled = i < game.placed.length;
           slot.textContent = filled ? word.letters[i] : "";
           slot.className = filled ? "on" : "";
         });
+        prompt.textContent = game.wrongLetter ? `You picked “${game.wrongLetter}”` : "Build the word you hear";
+        holder.classList.toggle("resting", game.wrongLetter !== null);
         for (const { tile, button } of tiles) {
           button.disabled = game.placed.includes(tile.id);
           wiggle(button, `tile${tile.id}`);

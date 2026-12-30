@@ -50,6 +50,7 @@ main:focus { outline: none; }
 }
 .lantern button.lit { border-color: var(--glow-edge); background: var(--glow); box-shadow: 0 0 0 8px rgb(255 211 78 / .2); }
 .big { display: flex; align-items: center; justify-content: center; gap: 16px; width: 270px; height: 88px; border-radius: 44px; background: var(--glow); color: var(--ink); box-shadow: 0 8px 0 var(--glow-shade); font-size: 38px; }
+.big:disabled { opacity: .3; cursor: default; }
 .dots button { width: 28px; height: 28px; flex: none; display: grid; place-items: center; }
 .dots button::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--unlit-edge); opacity: .5; }
 .dots button[aria-current="true"]::before { background: var(--paper); opacity: 1; }
@@ -63,11 +64,14 @@ main:focus { outline: none; }
 .steps i.now { border-color: var(--glow); }
 .steps i.done { border-color: var(--glow-edge); background: var(--glow); }
 .speaker { border-radius: 50%; display: grid; place-items: center; background: var(--coral); color: var(--ink); box-shadow: 0 8px 0 var(--coral-shade); }
+.look { border-radius: 50%; display: grid; place-items: center; background: var(--moonlight); color: var(--ink); box-shadow: 0 7px 0 var(--unlit-edge); }
 .prompt { text-align: center; font-size: 24px; line-height: 36px; }
 .card { display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 24px 0; border-radius: 40px; background: var(--paper); color: var(--ink); box-shadow: 0 10px 0 var(--paper-shade); }
 .letters { display: flex; gap: 4px; }
 .letters button { height: 136px; background: var(--mist); line-height: 130px; transition: background .25s; }
 .letters button.on { background: var(--glow); }
+.letters button.wanted { background: #C3D2FF; animation: hop 1.6s ease-in-out infinite; }
+@keyframes hop { 0%, 55%, 100% { transform: none; } 70% { transform: translateY(-12px); } 82% { transform: translateY(2px); } }
 .sentence { white-space: nowrap; line-height: 44px; }
 .sentence strong { background: var(--glow); border-radius: 10px; padding: 0 8px; }
 .choice .cap { width: 60px; height: 14px; border-radius: 8px 8px 0 0; }
@@ -81,6 +85,15 @@ main:focus { outline: none; }
 .tiles { display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 18px 22px; }
 .tiles button { background: var(--coral); color: var(--ink); box-shadow: 0 8px 0 var(--coral-shade); }
 .tiles button:disabled { opacity: .18; cursor: default; }
+/* After a wrong letter the tiles rest for a moment, and that letter shakes hard. */
+.tiles button { transition: opacity .2s, background .2s; }
+.resting button { cursor: default; opacity: .35; }
+.resting button:active:not(:disabled) { translate: none; }
+.resting .wiggle-0, .resting .wiggle-1 { opacity: 1; background: #FF6B5E; box-shadow: 0 8px 0 #9E2A20; }
+.resting .wiggle-0 { animation: shake-0 .8s ease; }
+.resting .wiggle-1 { animation: shake-1 .8s ease; }
+@keyframes shake-0 { 10%, 50% { translate: -13px 0; rotate: -10deg; } 30%, 70% { translate: 13px 0; rotate: 10deg; } 40% { scale: 1.12; } 85% { translate: -6px 0; rotate: -4deg; } }
+@keyframes shake-1 { 10%, 50% { translate: -13px 0; rotate: -10deg; } 30%, 70% { translate: 13px 0; rotate: 10deg; } 40% { scale: 1.12; } 85% { translate: -6px 0; rotate: -4deg; } }
 .wiggle-0 { animation: wiggle-0 .35s ease 2; }
 .wiggle-1 { animation: wiggle-1 .35s ease 2; }
 @keyframes wiggle-0 { 25% { rotate: -6deg; } 75% { rotate: 6deg; } }

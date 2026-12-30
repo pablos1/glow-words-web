@@ -15,6 +15,9 @@ export const clips = {
   find: "prompt.find",
   build: "prompt.build",
   says: "prompt.says",
+  /** A letter's name, such as "bee". */
+  letter: (l) => `letter.${l.toLowerCase()}`,
+  picked: "prompt.picked",
   praise: (i) => `praise.${i}`,
   treeLit: "cheer.tree",
   allLit: "cheer.all",
@@ -26,7 +29,13 @@ export const clips = {
   note: (placed) => `sound.note-${Math.min(placed, noteCount)}`,
   miss: "sound.miss", // soft and low, for a letter that doesn't come next
 };
-const neededFor = (w) => [clips.word(w.text), clips.sentence(w.text), ...w.distractors.map(clips.word)];
+const alphabet = [..."abcdefghijklmnopqrstuvwxyz"];
+const neededFor = (w) => [clips.word(w.text), clips.sentence(w.text), ...w.letters.map(clips.letter), ...w.distractors.map(clips.word)];
+
+/** How many tiles to spell from. Up to six stay big, and the rest are letters the word doesn't have. */
+const tileCount = (length) => (length <= 3 ? 6 : length === 4 ? 8 : 10);
+/** How long the tiles rest after a wrong letter, so that tapping them all in turn isn't the quickest way. */
+const restAfterMistake = 2000;
 
 /** What gets saved. `saved` may come from an older or damaged save, so every field is checked. */
 export function makeProgress(saved) {
@@ -54,6 +63,8 @@ export class Game {
   foundIt = false;
   tiles = []; // Build: { id, letter }
   placed = []; // Build: tile ids, in order
+  wrongLetter = null; // Build: the letter just picked by mistake. No other can be picked while it is set.
+  lookingBack = false; // Meet: she came back from Build to see the word
   wiggling = ""; // the choice or tile that was wrong
   wiggleCount = 0; // goes up on every wrong tap
   praise = 0; // Light it up: which of `praises` this word earned
@@ -133,7 +144,7 @@ export class Game {
 
   #go(screen) {
     this.#step += 1;
-    Object.assign(this, { screen, tapped: new Set(), wrongChoices: [], foundIt: false, placed: [], wiggling: "" });
+    Object.assign(this, { screen, tapped: new Set(), wrongChoices: [], foundIt: false, placed: [], wrongLetter: null, lookingBack: false, wiggling: "" });
   }
 
   home() {
@@ -166,8 +177,16 @@ export class Game {
     this.changed();
   }
 
+  /** A new word waits until she has tapped every letter. */
+  get canGoOn() {
+    return this.screen !== "meet" || this.lookingBack || this.isLit(this.word) || this.tapped.size === this.word.letters.length;
+  }
+
   next() {
-    if (this.screen === "meet") {
+    if (!this.canGoOn) return;
+    if (this.lookingBack) {
+      this.#startBuild();
+    } else if (this.screen === "meet") {
       this.#go("find");
       this.choices = this.#shuffled([this.word.text, ...this.word.distractors]);
       this.speak([clips.find, clips.word(this.word.text)]);
@@ -191,7 +210,8 @@ export class Game {
     if (this.screen !== "meet" || !(i in letters)) return;
     const wasComplete = this.tapped.size === letters.length;
     this.tapped.add(i);
-    if (!wasComplete && this.tapped.size === letters.length) this.speak([clips.word(text)]);
+    const completes = !wasComplete && this.tapped.size === letters.length;
+    this.speak([clips.letter(letters[i]), ...(completes ? [clips.word(text)] : [])]);
     this.changed();
   }
 
@@ -223,21 +243,46 @@ export class Game {
   #startBuild() {
     this.#go("build");
     const { letters, text } = this.word;
-    // "a" and "I" would be a single tile, so they get two decoys.
-    const all = (letters.length === 1 ? [...letters, "m", "s"] : letters).map((letter, id) => ({ id, letter }));
-    // Never hand over the tiles already in order.
+    const all = [...letters, ...this.#decoys(this.word)].map((letter, id) => ({ id, letter }));
+    // Never hand over the word already in order.
     do this.tiles = this.#shuffled(all);
-    while (this.tiles.every((t, i) => t.letter === all[i].letter));
+    while (letters.every((letter, i) => this.tiles[i].letter === letter));
     this.speak([clips.build, clips.word(text)]);
+    this.changed();
+  }
+
+  /** Letters that aren't in the word. Half come from the words it is easily mixed up with. */
+  #decoys({ text, letters, distractors }) {
+    // A small L looks like the word "I".
+    const inWord = new Set([...text.toLowerCase(), ...(text === "I" ? "l" : "")]);
+    const count = tileCount(letters.length) - letters.length;
+    const fits = (list) => this.#shuffled([...new Set(list)].filter((l) => !inWord.has(l)));
+    const similar = fits([...distractors.join("").toLowerCase()]).slice(0, Math.ceil(count / 2));
+    return [...similar, ...fits(alphabet).filter((l) => !similar.includes(l))].slice(0, count);
+  }
+
+  /** Back to the word for another look. The spelling starts over after it. */
+  lookAgain() {
+    const { letters, text } = this.word;
+    if (this.screen !== "build" || this.placed.length === letters.length) return;
+    this.#go("meet");
+    this.lookingBack = true;
+    this.speak([clips.word(text), clips.sentence(text)]);
     this.changed();
   }
 
   tapTile(tile) {
     const { letters, text } = this.word;
-    if (this.screen !== "build" || this.placed.length >= letters.length || this.placed.includes(tile.id)) return;
+    if (this.screen !== "build" || this.wrongLetter || this.placed.length >= letters.length || this.placed.includes(tile.id)) return;
     if (tile.letter !== letters[this.placed.length]) {
       this.#wiggle(`tile${tile.id}`);
-      this.ring(clips.miss);
+      this.wrongLetter = tile.letter;
+      this.speak([clips.miss, clips.picked, clips.letter(tile.letter)]);
+      this.#soon(restAfterMistake, () => {
+        this.wrongLetter = null;
+        this.wiggling = "";
+        this.changed();
+      });
     } else {
       this.placed.push(tile.id);
       this.wiggling = "";
@@ -318,14 +363,15 @@ export class Game {
 
   /** Clips in the order they will be wanted: the next words, then practice, then the rest. */
   get clipsByUrgency() {
-    const { chime, celebrate, miss, find, build, says, treeLit, allLit } = clips;
+    const { chime, celebrate, miss, find, build, says, picked, treeLit, allLit } = clips;
     const notes = Array.from({ length: noteCount }, (_, i) => clips.note(i + 1));
-    const shared = [...notes, miss, chime, celebrate, find, build, says, ...praises.map((_, i) => clips.praise(i)), treeLit];
+    const shared = [...notes, miss, chime, celebrate, find, build, says, picked, ...praises.map((_, i) => clips.praise(i)), treeLit];
     const fresh = words.filter((w) => !this.isLit(w)), lit = words.filter((w) => this.isLit(w));
     const inOrder = [...fresh.slice(0, 10), ...this.reviews, ...lit, ...fresh.slice(10)];
     // Heard once every ten words, so they come last.
     const levels = Array.from({ length: treeCount - 1 }, (_, i) => clips.level(i + 2));
-    return [...new Set([...shared, ...inOrder.flatMap(neededFor), ...levels, allLit])];
+    const [first, ...others] = inOrder.map(neededFor);
+    return [...new Set([...shared, ...first, ...alphabet.map(clips.letter), ...others.flat(), ...levels, allLit])];
   }
 
   #shuffled(list) {
