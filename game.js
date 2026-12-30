@@ -177,9 +177,9 @@ export class Game {
     this.changed();
   }
 
-  /** A new word waits until she has tapped every letter. */
+  /** A word card waits until she has tapped every letter, each time it opens. */
   get canGoOn() {
-    return this.screen !== "meet" || this.lookingBack || this.isLit(this.word) || this.tapped.size === this.word.letters.length;
+    return this.screen !== "meet" || this.tapped.size === this.word.letters.length;
   }
 
   next() {
