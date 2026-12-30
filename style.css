@@ -50,7 +50,8 @@ main:focus { outline: none; }
 }
 .lantern button.lit { border-color: var(--glow-edge); background: var(--glow); box-shadow: 0 0 0 8px rgb(255 211 78 / .2); }
 .big { display: flex; align-items: center; justify-content: center; gap: 16px; width: 270px; height: 88px; border-radius: 44px; background: var(--glow); color: var(--ink); box-shadow: 0 8px 0 var(--glow-shade); font-size: 38px; }
-.big:disabled { opacity: .3; cursor: default; }
+/* Flat and gray-blue, like something switched off. */
+.big:disabled { background: #2A3A6E; color: #6478B4; box-shadow: none; cursor: default; }
 .dots button { width: 28px; height: 28px; flex: none; display: grid; place-items: center; }
 .dots button::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--unlit-edge); opacity: .5; }
 .dots button[aria-current="true"]::before { background: var(--paper); opacity: 1; }
@@ -83,7 +84,7 @@ main:focus { outline: none; }
 .tray span { height: 96px; border: 3px dashed #6F8AC8; background: #fff; color: var(--ink); font-weight: 700; line-height: 84px; text-align: center; }
 .tray span.on { border: 3px solid var(--glow); background: var(--glow); }
 .tiles { display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 18px 22px; }
-.tiles button { background: var(--coral); color: var(--ink); box-shadow: 0 8px 0 var(--coral-shade); }
+.tiles button { background: var(--mist); color: var(--ink); box-shadow: 0 8px 0 var(--unlit-edge); }
 .tiles button:disabled { opacity: .18; cursor: default; }
 /* After a wrong letter the tiles rest for a moment, and that letter shakes hard. */
 .tiles button { transition: opacity .2s, background .2s; }
