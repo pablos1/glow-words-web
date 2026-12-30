@@ -537,7 +537,7 @@
 "prompt.find": "bella|fˈInd ðə wˈɜɹd: lˈʊk.|1.0|head",
 "prompt.build": "bella|nˈW bˈɪld: lˈʊk.|1.0|head",
 "prompt.says": "bella|ðˈæt sˈɛz: lˈʊk.|1.0|head",
-"prompt.picked": "bella|jˌu pˈɪkt: lˈʊk.|1.0|head",
+"prompt.picked": "bella|jˌu pˈɪkt: ˈA.|0.95|head",
 "letter.a": "bella|ðə lˈɛTəɹ ɪz: ˈA.|0.95|tail",
 "letter.b": "bella|ðə lˈɛTəɹ ɪz: bˈi.|0.95|tail",
 "letter.c": "bella|ðə lˈɛTəɹ ɪz: sˈi.|0.95|tail",

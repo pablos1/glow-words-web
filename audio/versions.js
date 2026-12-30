@@ -64,7 +64,7 @@ export const versions = {
 "praise.9": "4ad7d463",
 "prompt.build": "6ba07be7",
 "prompt.find": "ff06566d",
-"prompt.picked": "626f3759",
+"prompt.picked": "5746855f",
 "prompt.says": "00d0b450",
 "sentence.I": "7ee4b07f",
 "sentence.a": "468f0b84",
